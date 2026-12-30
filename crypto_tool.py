@@ -59,7 +59,11 @@ def decrypt_file(in_path: str, out_path: str, passphrase: str) -> None:
     except InvalidToken:
         raise ValueError("Decryption failed: wrong passphrase or corrupted file.")
 
-    with open(out_path, "wb") as f:
+    # The decrypted file is secret, so only the current user may read it.
+    fd = os.open(out_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        if hasattr(os, "fchmod"):
+            os.fchmod(f.fileno(), 0o600)  # the file may already have existed
         f.write(plaintext)
 
 
@@ -77,6 +81,10 @@ def main():
 
     args = parser.parse_args()
     passphrase = getpass.getpass("Passphrase: ")
+    if not passphrase:
+        parser.error("the passphrase cannot be empty")
+    if args.command == "encrypt" and passphrase != getpass.getpass("Repeat passphrase: "):
+        parser.error("the passphrases do not match")
 
     try:
         if args.command == "encrypt":
@@ -85,7 +93,7 @@ def main():
         else:
             decrypt_file(args.input, args.output, passphrase)
             print(f"Decrypted -> {args.output}")
-    except (ValueError, FileNotFoundError) as e:
+    except (ValueError, OSError) as e:
         print(f"Error: {e}", file=sys.stderr)
         sys.exit(1)
 
